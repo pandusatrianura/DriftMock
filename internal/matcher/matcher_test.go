@@ -193,3 +193,59 @@ func TestMatcherConcurrency(t *testing.T) {
 
 	wg.Wait()
 }
+
+func TestMatcher_BodyMatching(t *testing.T) {
+	m := matcher.NewMatcher()
+
+	bodyA := []byte(`{"type":"standard","item":"book"}`)
+	bodyB := []byte(`{"type":"express","item":"laptop"}`)
+
+	hashA := matcher.HashBody(bodyA)
+	hashB := matcher.HashBody(bodyB)
+
+	stubA := &model.Stub{
+		ID: "order_standard",
+		Request: model.RequestPattern{
+			Method:   "POST",
+			Path:     "/api/v1/orders",
+			BodyHash: hashA,
+		},
+		Response: model.ResponsePattern{
+			StatusCode: 201,
+			Body:       map[string]any{"order_id": "ORD-1"},
+		},
+	}
+
+	stubB := &model.Stub{
+		ID: "order_express",
+		Request: model.RequestPattern{
+			Method:   "POST",
+			Path:     "/api/v1/orders",
+			BodyHash: hashB,
+		},
+		Response: model.ResponsePattern{
+			StatusCode: 201,
+			Body:       map[string]any{"order_id": "ORD-2"},
+		},
+	}
+
+	m.Register(stubA)
+	m.Register(stubB)
+
+	// 1. Exact match with body A matches stub A
+	matchedA, tierA := m.Match("POST", "/api/v1/orders", nil, bodyA)
+	assert.Equal(t, matcher.MatchTierExact, tierA)
+	assert.NotNil(t, matchedA)
+	assert.Equal(t, "order_standard", matchedA.ID)
+
+	// 2. Exact match with body B matches stub B
+	matchedB, tierB := m.Match("POST", "/api/v1/orders", nil, bodyB)
+	assert.Equal(t, matcher.MatchTierExact, tierB)
+	assert.NotNil(t, matchedB)
+	assert.Equal(t, "order_express", matchedB.ID)
+
+	// 3. Request without body falls back to general match (stub A or B)
+	matchedFallback, tierFallback := m.Match("POST", "/api/v1/orders", nil, nil)
+	assert.Equal(t, matcher.MatchTierExact, tierFallback)
+	assert.NotNil(t, matchedFallback)
+}

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/pandusatrianura/driftmock/internal/cli"
@@ -245,4 +247,56 @@ func TestRunCheck_JSONFormat(t *testing.T) {
 	logOutput := logBuf.String()
 	assert.Contains(t, logOutput, "contract drift check result")
 	assert.Contains(t, logOutput, "contract drift check summary")
+}
+
+func TestRunCheck_ReportFile(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id":   1,
+			"name": "ReportTest",
+		})
+	}))
+	defer server.Close()
+
+	tempDir := t.TempDir()
+	store, err := storage.NewFileStore(tempDir)
+	require.NoError(t, err)
+
+	stub := &model.Stub{
+		ID: "GET_api_report",
+		Request: model.RequestPattern{
+			Method: "GET",
+			Path:   "/api/report",
+		},
+		Response: model.ResponsePattern{
+			StatusCode: 200,
+			Body: map[string]any{
+				"id":   1,
+				"name": "ReportTest",
+			},
+		},
+	}
+	_, err = store.Save(stub)
+	require.NoError(t, err)
+
+	reportPath := filepath.Join(tempDir, "drift-summary.md")
+	opts := cli.CheckOptions{
+		Target:      server.URL,
+		StubsDir:    tempDir,
+		Strict:      true,
+		ReportFile:  reportPath,
+		Concurrency: 2,
+	}
+
+	buf := bytes.NewBuffer(nil)
+	hasBreaking, err := cli.RunCheck(context.Background(), opts, buf)
+	require.NoError(t, err)
+	assert.False(t, hasBreaking)
+
+	content, err := os.ReadFile(reportPath)
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "# 🔍 DriftMock Contract Drift Report")
+	assert.Contains(t, string(content), "🟢 **PASSED**")
 }

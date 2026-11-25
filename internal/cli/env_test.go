@@ -97,6 +97,9 @@ func TestEnv_CheckOptions(t *testing.T) {
 	_ = os.Setenv("DRIFTMOCK_STRICT", "false")
 	_ = os.Setenv("DRIFTMOCK_IGNORE_VOLATILE", "false")
 	_ = os.Setenv("DRIFTMOCK_TIMEOUT", "25")
+	_ = os.Setenv("DRIFTMOCK_CONCURRENCY", "8")
+	_ = os.Setenv("DRIFTMOCK_INSECURE", "true")
+	_ = os.Setenv("DRIFTMOCK_REPORT_FILE", "report.md")
 
 	applyCheckEnvVars(cmd, &opts)
 	assert.Equal(t, "https://staging.acme.corp", opts.Target)
@@ -104,6 +107,9 @@ func TestEnv_CheckOptions(t *testing.T) {
 	assert.False(t, opts.Strict)
 	assert.False(t, opts.IgnoreVolatile)
 	assert.Equal(t, 25, opts.TimeoutSeconds)
+	assert.Equal(t, 8, opts.Concurrency)
+	assert.True(t, opts.InsecureSkipVerify)
+	assert.Equal(t, "report.md", opts.ReportFile)
 }
 
 func TestEnv_PreRunE_RecordAndCheckValidation(t *testing.T) {

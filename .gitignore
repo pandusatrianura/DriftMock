@@ -37,6 +37,7 @@ Thumbs.db
 !.github/workflows/
 .github/workflows/*
 !.github/workflows/ci.yml
+!.github/workflows/release.yml
 .impeccable/
 .kilocode/
 .kiro/

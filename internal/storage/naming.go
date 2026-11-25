@@ -15,6 +15,12 @@ var unsafePathChars = regexp.MustCompile(`[^a-zA-Z0-9_\-]+`)
 // GenerateStubID generates a deterministic identifier for an HTTP interaction.
 // Format: <METHOD>_<path_underscored>[_<query_hash>]
 func GenerateStubID(method, rawPath string, query url.Values) string {
+	return GenerateStubIDWithBody(method, rawPath, query, "")
+}
+
+// GenerateStubIDWithBody generates a deterministic identifier for an HTTP interaction with optional body hash.
+// Format: <METHOD>_<path_underscored>[_<query_hash>][_<body_hash_short>]
+func GenerateStubIDWithBody(method, rawPath string, query url.Values, bodyHash string) string {
 	method = strings.ToUpper(strings.TrimSpace(method))
 	if method == "" {
 		method = "GET"
@@ -35,6 +41,14 @@ func GenerateStubID(method, rawPath string, query url.Values) string {
 	queryHash := HashQueryParams(query)
 	if queryHash != "" {
 		id = fmt.Sprintf("%s_%s", id, queryHash)
+	}
+
+	if bodyHash != "" {
+		shortBodyHash := bodyHash
+		if len(shortBodyHash) > 8 {
+			shortBodyHash = shortBodyHash[:8]
+		}
+		id = fmt.Sprintf("%s_%s", id, shortBodyHash)
 	}
 
 	return id

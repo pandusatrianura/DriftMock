@@ -94,7 +94,30 @@ func (rp *Replayer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 2. Handle CORS preflight and headers
+	// 2. Hot-reload management endpoint to reload stubs without process restart
+	if r.URL.Path == "/__driftmock/reload" {
+		w.Header().Set("Content-Type", "application/json")
+		if err := rp.Reload(); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status": "error",
+				"error":  err.Error(),
+			})
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		count := 0
+		if rp.matcher != nil {
+			count = rp.matcher.Count()
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":      "reloaded",
+			"stubs_count": count,
+		})
+		return
+	}
+
+	// 3. Handle CORS preflight and headers
 	if HandleCORS(w, r) {
 		return
 	}

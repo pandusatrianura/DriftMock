@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/tls"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pandusatrianura/driftmock/internal/model"
@@ -17,10 +19,12 @@ import (
 
 // RunnerOptions configures execution of the contract drift check suite.
 type RunnerOptions struct {
-	TargetBaseURL string
-	Timeout       time.Duration
-	HTTPClient    *http.Client
-	DiffOptions   DiffOptions
+	TargetBaseURL      string
+	Timeout            time.Duration
+	Concurrency        int
+	InsecureSkipVerify bool
+	HTTPClient         *http.Client
+	DiffOptions        DiffOptions
 }
 
 // Runner iterates over stored stubs, queries the live target, and collects semantic diff reports.
@@ -36,11 +40,24 @@ func NewRunner(store storage.Store, opts RunnerOptions) *Runner {
 	if opts.Timeout <= 0 {
 		opts.Timeout = 10 * time.Second
 	}
+	if opts.Concurrency <= 0 {
+		opts.Concurrency = 5
+	}
 
 	client := opts.HTTPClient
 	if client == nil {
+		transport := &http.Transport{
+			Proxy: http.ProxyFromEnvironment,
+			TLSClientConfig: &tls.Config{
+				InsecureSkipVerify: opts.InsecureSkipVerify,
+			},
+			MaxIdleConns:        100,
+			MaxIdleConnsPerHost: 20,
+			IdleConnTimeout:     90 * time.Second,
+		}
 		client = &http.Client{
-			Timeout: opts.Timeout,
+			Timeout:   opts.Timeout,
+			Transport: transport,
 		}
 	}
 
@@ -52,41 +69,93 @@ func NewRunner(store storage.Store, opts RunnerOptions) *Runner {
 	}
 }
 
-// Run executes the contract drift check against all stubs in storage.
+// Run executes the contract drift check against all stubs in storage using a concurrent worker pool.
 func (r *Runner) Run(ctx context.Context) ([]*model.DiffReport, error) {
 	stubs, err := r.store.List()
 	if err != nil {
 		return nil, fmt.Errorf("failed to list stubs: %w", err)
 	}
 
-	reports := make([]*model.DiffReport, 0, len(stubs))
+	if len(stubs) == 0 {
+		return []*model.DiffReport{}, nil
+	}
 
-	for _, stub := range stubs {
-		select {
-		case <-ctx.Done():
-			return reports, ctx.Err()
-		default:
-		}
+	concurrency := r.options.Concurrency
+	if concurrency <= 0 {
+		concurrency = 5
+	}
+	if concurrency > len(stubs) {
+		concurrency = len(stubs)
+	}
 
-		report, err := r.checkSingleStub(ctx, stub)
-		if err != nil {
-			// Record network/transport errors as breaking diff items
-			report = &model.DiffReport{
-				Method: stub.Request.Method,
-				Path:   stub.Request.Path,
-				StubID: stub.ID,
-				Items: []model.DiffItem{
-					NewBreakingDiff(
-						"network",
-						fmt.Sprintf("target request failed: %v", err),
-						"reachable",
-						"unreachable",
-					),
-				},
+	type job struct {
+		index int
+		stub  *model.Stub
+	}
+
+	jobs := make(chan job, len(stubs))
+	reports := make([]*model.DiffReport, len(stubs))
+
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var firstErr error
+
+	for i := 0; i < concurrency; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := range jobs {
+				select {
+				case <-ctx.Done():
+					mu.Lock()
+					if firstErr == nil {
+						firstErr = ctx.Err()
+					}
+					mu.Unlock()
+					return
+				default:
+				}
+
+				report, err := r.checkSingleStub(ctx, j.stub)
+				if err != nil {
+					// Record network/transport errors as breaking diff items
+					report = &model.DiffReport{
+						Method: j.stub.Request.Method,
+						Path:   j.stub.Request.Path,
+						StubID: j.stub.ID,
+						Items: []model.DiffItem{
+							NewBreakingDiff(
+								"network",
+								fmt.Sprintf("target request failed: %v", err),
+								"reachable",
+								"unreachable",
+							),
+						},
+					}
+				}
+
+				mu.Lock()
+				reports[j.index] = report
+				mu.Unlock()
+			}
+		}()
+	}
+
+	for i, stub := range stubs {
+		jobs <- job{index: i, stub: stub}
+	}
+	close(jobs)
+
+	wg.Wait()
+
+	if firstErr != nil {
+		var validReports []*model.DiffReport
+		for _, rep := range reports {
+			if rep != nil {
+				validReports = append(validReports, rep)
 			}
 		}
-
-		reports = append(reports, report)
+		return validReports, firstErr
 	}
 
 	return reports, nil

@@ -99,7 +99,7 @@ func (s *FileStore) Save(stub *model.Stub) (string, error) {
 
 	if stub.ID == "" {
 		queryValues := url.Values(stub.Request.Query)
-		stub.ID = GenerateStubID(stub.Request.Method, stub.Request.Path, queryValues)
+		stub.ID = GenerateStubIDWithBody(stub.Request.Method, stub.Request.Path, queryValues, stub.Request.BodyHash)
 	}
 
 	targetPath, err := s.resolveStubPath(stub.ID)

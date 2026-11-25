@@ -54,15 +54,24 @@ func (m *Matcher) Register(stub *model.Stub) {
 	method := stub.Request.Method
 	reqPath := stub.Request.Path
 	queryValues := url.Values(stub.Request.Query)
+	bodyHash := stub.Request.BodyHash
 
 	// Ensure NormalizedPath is set if missing
 	if stub.Request.NormalizedPath == "" {
 		stub.Request.NormalizedPath = CollapsePath(reqPath)
 	}
 
-	// 1. Exact Key: METHOD:/path?query
+	// 1a. Exact Key with Body Hash (if bodyHash is present)
+	if bodyHash != "" {
+		exactBodyKey := BuildExactKeyWithBody(method, reqPath, queryValues, bodyHash)
+		m.exactMap[exactBodyKey] = stub
+	}
+
+	// 1b. Exact Key without Body Hash: METHOD:/path?query
 	exactKey := BuildExactKey(method, reqPath, queryValues)
-	m.exactMap[exactKey] = stub
+	if _, exists := m.exactMap[exactKey]; !exists || bodyHash == "" {
+		m.exactMap[exactKey] = stub
+	}
 
 	// 2. Exact Path Key: METHOD:/path
 	pathKey := BuildPathKey(method, reqPath)
@@ -118,14 +127,25 @@ func (m *Matcher) RegisteredRoutes() []string {
 
 // Match finds the best matching Stub for an incoming HTTP request.
 // Hierarchy:
-//  1. Tier 1: Exact Match (Method + Path + Query)
-//  2. Tier 2: Path Match (Method + Path fallback)
-//  3. Tier 3: Pattern Match (Method + Collapsed Path Fallback, e.g. /users/:id)
+//  1. Tier 1a: Exact Match with Body Hash (Method + Path + Query + Body Hash)
+//  2. Tier 1b: Exact Match (Method + Path + Query fallback)
+//  3. Tier 2: Path Match (Method + Path fallback)
+//  4. Tier 3: Pattern Match (Method + Collapsed Path Fallback, e.g. /users/:id)
 func (m *Matcher) Match(method, rawPath string, query url.Values, body []byte) (*model.Stub, MatchTier) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	// Tier 1: Exact match with query params
+	bodyHash := HashBody(body)
+
+	// Tier 1a: Exact match with body hash (for POST/PUT/PATCH or payload-specific mocks)
+	if bodyHash != "" {
+		exactBodyKey := BuildExactKeyWithBody(method, rawPath, query, bodyHash)
+		if stub, found := m.exactMap[exactBodyKey]; found {
+			return stub, MatchTierExact
+		}
+	}
+
+	// Tier 1b: Exact match with query params (fallback if body didn't match or was empty)
 	exactKey := BuildExactKey(method, rawPath, query)
 	if stub, found := m.exactMap[exactKey]; found {
 		return stub, MatchTierExact

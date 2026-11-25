@@ -146,10 +146,31 @@ If breaking changes are detected, DriftMock highlights the exact diff and exits 
 
 | Command | Flags | Description |
 |---|---|---|
-| `driftmock record` | `-t, --target` *(required)*<br>`-p, --port` *(default: 8080)*<br>`-o, --out` *(default: ./.drift)* | Intercepts HTTP traffic, forwards to target, redacts secrets, and saves stubs to disk. |
-| `driftmock replay` | `-s, --stubs` *(default: ./.drift)*<br>`-p, --port` *(default: 8080)*<br>`--simulate-delay`<br>`--latency <ms>` | Serves recorded stubs offline with deterministic matching and latency simulation. |
-| `driftmock check` | `-t, --target` *(required)*<br>`-s, --stubs` *(default: ./.drift)*<br>`--strict` *(default: true)*<br>`--ignore-volatile` *(default: true)*<br>`--timeout <sec>` *(default: 10)* | Compares live staging responses against recorded stubs using semantic tree diffing. |
+| `driftmock record` | `-t, --target` *(required)*<br>`-p, --port` *(default: 8080)*<br>`-o, --out` *(default: ./.drift)*<br>`-k, --insecure` | Intercepts HTTP traffic, forwards to target, redacts secrets, hashes body payloads, and saves stubs to disk. |
+| `driftmock replay` | `-s, --stubs` *(default: ./.drift)*<br>`-p, --port` *(default: 8080)*<br>`--simulate-delay`<br>`--latency <ms>` | Serves recorded stubs offline with deterministic exact/body/pattern matching and simulated latency. |
+| `driftmock check` | `-t, --target` *(required)*<br>`-s, --stubs` *(default: ./.drift)*<br>`-c, --concurrency` *(default: 5)*<br>`-k, --insecure`<br>`--report-file <path>`<br>`--strict` *(default: true)*<br>`--ignore-volatile` *(default: true)*<br>`--timeout <sec>` *(default: 10)* | Compares live staging responses against recorded stubs using semantic AST diffing with parallel worker pool. |
 | `driftmock version`| `--json` | Displays build version, git commit, Go runtime, and platform architecture. |
+
+---
+
+## ⚡ Advanced Capabilities
+
+### 1. Body-Aware Matching (POST, PUT, PATCH & GraphQL)
+DriftMock computes deterministic SHA-256 hashes of incoming request bodies. Two distinct `POST /api/v1/orders` requests with different payloads will automatically resolve to their corresponding mock stubs without overwriting.
+
+### 2. Live Stub Hot-Reloading (`POST /__driftmock/reload`)
+While the replay server is running in development or in Docker, dynamically reload all stubs from disk without restarting the process:
+```bash
+curl -X POST http://localhost:8080/__driftmock/reload
+# Returns: {"status":"reloaded","stubs_count":42}
+```
+
+### 3. CI/CD Markdown Summary Reports
+Generate GitHub Flavored Markdown (GFM) summary tables for GitHub Actions (`$GITHUB_STEP_SUMMARY`) or pull request comments:
+```bash
+driftmock check --target https://api.staging.example.com --concurrency 10 --report-file drift-summary.md
+cat drift-summary.md >> $GITHUB_STEP_SUMMARY
+```
 
 ---
 
@@ -221,8 +242,25 @@ All CLI options can be configured via environment variables, ideal for Kubernete
 | `DRIFTMOCK_LATENCY_MS` | `--latency` | `0` | Enforce fixed simulated latency in milliseconds. |
 | `DRIFTMOCK_STRICT` | `--strict` | `true` | Exit with code `1` if breaking drift is detected. |
 | `DRIFTMOCK_TIMEOUT` | `--timeout` | `10` | HTTP request timeout per endpoint in seconds. |
+| `DRIFTMOCK_CONCURRENCY` | `-c, --concurrency` | `5` | Number of concurrent requests during drift checks. |
+| `DRIFTMOCK_INSECURE` | `-k, --insecure` | `false` | Allow insecure/self-signed SSL upstream certificates. |
+| `DRIFTMOCK_REPORT_FILE` | `--report-file` | `""` | Path to output GitHub-flavored markdown report. |
 
 *Note: CLI flags take precedence over environment variables.*
+
+---
+
+## ☸️ Kubernetes Deployment
+
+Pre-configured production Kubernetes manifests are available in `deploy/k8s/`:
+
+```bash
+# Deploy DriftMock namespace, configmap, PVC, service, and deployment
+kubectl apply -k deploy/k8s
+
+# Check deployment status
+kubectl get pods -n driftmock -l app.kubernetes.io/name=driftmock
+```
 
 ---
 

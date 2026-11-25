@@ -25,9 +25,10 @@ import (
 
 // RecordOptions holds configuration parameters for the record command.
 type RecordOptions struct {
-	Target string
-	Port   int
-	OutDir string
+	Target             string
+	Port               int
+	OutDir             string
+	InsecureSkipVerify bool
 }
 
 var recordOpts RecordOptions
@@ -64,6 +65,7 @@ redacts sensitive authentication headers and JSON keys, and saves stubs to disk.
 	cmd.Flags().StringVarP(&recordOpts.Target, "target", "t", "", "target staging/development backend base URL (required or set DRIFTMOCK_TARGET)")
 	cmd.Flags().IntVarP(&recordOpts.Port, "port", "p", 8080, "local port for the reverse proxy to listen on (or set DRIFTMOCK_PORT)")
 	cmd.Flags().StringVarP(&recordOpts.OutDir, "out", "o", "./.drift", "directory where recorded stubs will be stored (or set DRIFTMOCK_STUBS_DIR)")
+	cmd.Flags().BoolVarP(&recordOpts.InsecureSkipVerify, "insecure", "k", false, "allow insecure upstream connections when using SSL (or set DRIFTMOCK_INSECURE)")
 
 	return cmd
 }
@@ -119,6 +121,9 @@ func RunRecord(ctx context.Context, opts RecordOptions, out io.Writer) error {
 	recorder, err := proxy.NewRecorderProxy(targetURL, store, pipeline)
 	if err != nil {
 		return fmt.Errorf("failed to initialize recorder proxy: %w", err)
+	}
+	if opts.InsecureSkipVerify {
+		recorder.SetInsecureSkipVerify(true)
 	}
 
 	// Colored terminal logging

@@ -60,6 +60,16 @@ func BuildExactKey(method, rawPath string, query url.Values) string {
 	return fmt.Sprintf("%s:%s", method, cleanPath)
 }
 
+// BuildExactKeyWithBody generates a deterministic lookup key for method, path, query, and body hash.
+// Format: <METHOD>:<path>[?<query>][#<body_hash>]
+func BuildExactKeyWithBody(method, rawPath string, query url.Values, bodyHash string) string {
+	baseKey := BuildExactKey(method, rawPath, query)
+	if bodyHash != "" {
+		return fmt.Sprintf("%s#%s", baseKey, bodyHash)
+	}
+	return baseKey
+}
+
 // BuildPathKey generates a lookup key using method and exact path only.
 // Format: <METHOD>:<path>
 func BuildPathKey(method, rawPath string) string {

@@ -3,6 +3,7 @@ package diff_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -89,4 +90,93 @@ func TestRunner_TargetUnreachable(t *testing.T) {
 	require.Len(t, reports, 1)
 	assert.True(t, reports[0].HasBreaking())
 	assert.Equal(t, "network", reports[0].Items[0].Field)
+}
+
+func TestRunner_Concurrency(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(10 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+	}))
+	defer server.Close()
+
+	tempDir := t.TempDir()
+	store, err := storage.NewFileStore(tempDir)
+	require.NoError(t, err)
+
+	for i := 1; i <= 10; i++ {
+		stub := &model.Stub{
+			ID: fmt.Sprintf("GET_item_%d", i),
+			Request: model.RequestPattern{
+				Method: "GET",
+				Path:   fmt.Sprintf("/item/%d", i),
+			},
+			Response: model.ResponsePattern{
+				StatusCode: 200,
+				Body:       map[string]any{"status": "ok"},
+			},
+		}
+		_, err = store.Save(stub)
+		require.NoError(t, err)
+	}
+
+	runner := diff.NewRunner(store, diff.RunnerOptions{
+		TargetBaseURL: server.URL,
+		Timeout:       2 * time.Second,
+		Concurrency:   4,
+	})
+
+	reports, err := runner.Run(context.Background())
+	require.NoError(t, err)
+	assert.Len(t, reports, 10)
+}
+
+func TestRunner_InsecureTLS(t *testing.T) {
+	tlsServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]any{"secure": true})
+	}))
+	defer tlsServer.Close()
+
+	tempDir := t.TempDir()
+	store, err := storage.NewFileStore(tempDir)
+	require.NoError(t, err)
+
+	stub := &model.Stub{
+		ID: "GET_secure",
+		Request: model.RequestPattern{
+			Method: "GET",
+			Path:   "/secure",
+		},
+		Response: model.ResponsePattern{
+			StatusCode: 200,
+			Body:       map[string]any{"secure": true},
+		},
+	}
+	_, err = store.Save(stub)
+	require.NoError(t, err)
+
+	// 1. With InsecureSkipVerify: true -> should succeed against self-signed TLS
+	runnerInsecure := diff.NewRunner(store, diff.RunnerOptions{
+		TargetBaseURL:      tlsServer.URL,
+		Timeout:            2 * time.Second,
+		InsecureSkipVerify: true,
+	})
+	reports, err := runnerInsecure.Run(context.Background())
+	require.NoError(t, err)
+	require.Len(t, reports, 1)
+	assert.False(t, reports[0].HasBreaking())
+
+	// 2. Default (without InsecureSkipVerify: false) -> fails TLS cert verification
+	runnerSecure := diff.NewRunner(store, diff.RunnerOptions{
+		TargetBaseURL:      tlsServer.URL,
+		Timeout:            2 * time.Second,
+		InsecureSkipVerify: false,
+	})
+	reportsSecure, err := runnerSecure.Run(context.Background())
+	require.NoError(t, err)
+	require.Len(t, reportsSecure, 1)
+	assert.True(t, reportsSecure[0].HasBreaking())
+	assert.Equal(t, "network", reportsSecure[0].Items[0].Field)
 }

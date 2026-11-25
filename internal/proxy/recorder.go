@@ -3,6 +3,7 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -64,6 +65,19 @@ func NewRecorderProxy(target *url.URL, store storage.Store, pipeline *sanitizer.
 // ServeHTTP delegates request handling to the internal ReverseProxy.
 func (rp *RecorderProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp.reverseProxy.ServeHTTP(w, r)
+}
+
+// SetInsecureSkipVerify toggles skipping TLS certificate validation for upstream requests.
+func (rp *RecorderProxy) SetInsecureSkipVerify(insecure bool) {
+	if insecure {
+		transport := &http.Transport{
+			Proxy: http.ProxyFromEnvironment,
+			TLSClientConfig: &tls.Config{
+				InsecureSkipVerify: true,
+			},
+		}
+		rp.reverseProxy.Transport = transport
+	}
 }
 
 // director rewrites request parameters to point to the upstream target and captures metadata.

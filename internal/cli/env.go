@@ -66,6 +66,11 @@ func applyRecordEnvVars(cmd *cobra.Command, opts *RecordOptions) {
 			opts.OutDir = out
 		}
 	}
+	if !cmd.Flags().Changed("insecure") {
+		if _, ok := os.LookupEnv("DRIFTMOCK_INSECURE"); ok {
+			opts.InsecureSkipVerify = getEnvBool("DRIFTMOCK_INSECURE", opts.InsecureSkipVerify)
+		}
+	}
 }
 
 // applyReplayEnvVars applies environment variables to replay options if flags weren't explicitly changed.
@@ -117,6 +122,21 @@ func applyCheckEnvVars(cmd *cobra.Command, opts *CheckOptions) {
 	if !cmd.Flags().Changed("timeout") {
 		if timeout := getEnvInt("DRIFTMOCK_TIMEOUT", 0); timeout > 0 {
 			opts.TimeoutSeconds = timeout
+		}
+	}
+	if !cmd.Flags().Changed("concurrency") {
+		if c := getEnvInt("DRIFTMOCK_CONCURRENCY", 0); c > 0 {
+			opts.Concurrency = c
+		}
+	}
+	if !cmd.Flags().Changed("insecure") {
+		if _, ok := os.LookupEnv("DRIFTMOCK_INSECURE"); ok {
+			opts.InsecureSkipVerify = getEnvBool("DRIFTMOCK_INSECURE", opts.InsecureSkipVerify)
+		}
+	}
+	if !cmd.Flags().Changed("report-file") {
+		if report := getEnv("DRIFTMOCK_REPORT_FILE", ""); report != "" {
+			opts.ReportFile = report
 		}
 	}
 }

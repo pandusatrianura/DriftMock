@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: driftmock-config
+  namespace: driftmock
+  labels:
+    app.kubernetes.io/name: driftmock
+data:
+  DRIFTMOCK_PORT: "8080"
+  DRIFTMOCK_LOG_FORMAT: "json"
+  DRIFTMOCK_STUBS_DIR: "/app/.drift"
+  DRIFTMOCK_VERBOSE: "false"

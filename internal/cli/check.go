@@ -20,11 +20,14 @@ import (
 
 // CheckOptions holds configuration parameters for the check command.
 type CheckOptions struct {
-	Target         string
-	StubsDir       string
-	Strict         bool
-	IgnoreVolatile bool
-	TimeoutSeconds int
+	Target             string
+	StubsDir           string
+	Strict             bool
+	IgnoreVolatile     bool
+	TimeoutSeconds     int
+	Concurrency        int
+	InsecureSkipVerify bool
+	ReportFile         string
 }
 
 var checkOpts CheckOptions
@@ -76,6 +79,9 @@ removed fields, and backward-compatible additions.`,
 	cmd.Flags().BoolVar(&checkOpts.Strict, "strict", true, "fail build with exit code 1 if breaking changes are detected (or set DRIFTMOCK_STRICT)")
 	cmd.Flags().BoolVar(&checkOpts.IgnoreVolatile, "ignore-volatile", true, "ignore volatile timestamp fields (or set DRIFTMOCK_IGNORE_VOLATILE)")
 	cmd.Flags().IntVar(&checkOpts.TimeoutSeconds, "timeout", 10, "HTTP request timeout per endpoint in seconds (or set DRIFTMOCK_TIMEOUT)")
+	cmd.Flags().IntVarP(&checkOpts.Concurrency, "concurrency", "c", 5, "number of concurrent requests to execute against target (or set DRIFTMOCK_CONCURRENCY)")
+	cmd.Flags().BoolVarP(&checkOpts.InsecureSkipVerify, "insecure", "k", false, "allow insecure server connections when using SSL (or set DRIFTMOCK_INSECURE)")
+	cmd.Flags().StringVar(&checkOpts.ReportFile, "report-file", "", "path to output markdown summary report for CI/CD (or set DRIFTMOCK_REPORT_FILE)")
 
 	return cmd
 }
@@ -138,14 +144,17 @@ func RunCheck(ctx context.Context, opts CheckOptions, out io.Writer) (bool, erro
 	}
 
 	runnerOpts := diff.RunnerOptions{
-		TargetBaseURL: targetURL.String(),
-		Timeout:       time.Duration(opts.TimeoutSeconds) * time.Second,
+		TargetBaseURL:      targetURL.String(),
+		Timeout:            time.Duration(opts.TimeoutSeconds) * time.Second,
+		Concurrency:        opts.Concurrency,
+		InsecureSkipVerify: opts.InsecureSkipVerify,
 		DiffOptions: diff.DiffOptions{
 			IgnoreVolatileKeys: opts.IgnoreVolatile,
 			CheckEnumDrift:     true,
 		},
 	}
 
+	startTime := time.Now()
 	runner := diff.NewRunner(store, runnerOpts)
 	reports, err := runner.Run(ctx)
 	if err != nil {
@@ -183,6 +192,14 @@ func RunCheck(ctx context.Context, opts CheckOptions, out io.Writer) (bool, erro
 			"warnings", totals.TotalWarnings,
 			"additions", totals.TotalAdditions,
 		)
+
+		if strings.TrimSpace(opts.ReportFile) != "" {
+			md := diff.GenerateMarkdownReport(targetURL.String(), reports, time.Since(startTime))
+			if writeErr := os.WriteFile(opts.ReportFile, []byte(md), 0644); writeErr != nil {
+				return totals.TotalBreaking > 0, fmt.Errorf("failed to write markdown report to '%s': %w", opts.ReportFile, writeErr)
+			}
+		}
+
 		return totals.TotalBreaking > 0, nil
 	}
 
@@ -193,6 +210,17 @@ func RunCheck(ctx context.Context, opts CheckOptions, out io.Writer) (bool, erro
 
 	totals := formatter.FormatSummary(out, reports)
 	hasBreaking := totals.TotalBreaking > 0
+
+	// Export markdown report if requested
+	if strings.TrimSpace(opts.ReportFile) != "" {
+		md := diff.GenerateMarkdownReport(targetURL.String(), reports, time.Since(startTime))
+		if writeErr := os.WriteFile(opts.ReportFile, []byte(md), 0644); writeErr != nil {
+			return hasBreaking, fmt.Errorf("failed to write markdown report to '%s': %w", opts.ReportFile, writeErr)
+		}
+		if !logger.IsJSON() {
+			fmt.Fprintf(out, "Markdown summary report saved to: %s\n", opts.ReportFile)
+		}
+	}
 
 	return hasBreaking, nil
 }
