@@ -127,7 +127,7 @@ func (rp *RecorderProxy) modifyResponse(resp *http.Response) error {
 		sanitizedBody = string(decompressedBody)
 	}
 
-	// Extract buffered request body for hash calculation
+	// Extract buffered request body for hash calculation and storage
 	var reqBodyBytes []byte
 	if val := req.Context().Value(requestBodyKey); val != nil {
 		if b, ok := val.([]byte); ok {
@@ -135,6 +135,11 @@ func (rp *RecorderProxy) modifyResponse(resp *http.Response) error {
 		}
 	}
 	bodyHash := hashBody(reqBodyBytes)
+
+	var sanitizedReqBody any
+	if len(reqBodyBytes) > 0 {
+		sanitizedReqBody, _ = rp.sanitizer.SanitizeRawRequestBody(reqBodyBytes)
+	}
 
 	// Construct model.Stub
 	stub := &model.Stub{
@@ -147,6 +152,7 @@ func (rp *RecorderProxy) modifyResponse(resp *http.Response) error {
 			Query:          cloneHeader(http.Header(req.URL.Query())),
 			Headers:        cloneHeader(req.Header),
 			BodyHash:       bodyHash,
+			Body:           sanitizedReqBody,
 		},
 		Response: model.ResponsePattern{
 			StatusCode: resp.StatusCode,

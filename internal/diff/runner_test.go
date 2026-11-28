@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -222,4 +223,64 @@ func TestRunner_Concurrency_ContextCancellation(t *testing.T) {
 	assert.Error(t, err)
 	assert.ErrorIs(t, err, context.Canceled)
 }
+
+func TestRunner_WithRequestBody(t *testing.T) {
+	var receivedBody string
+	var receivedContentType string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "POST", r.Method)
+		assert.Equal(t, "/api/orders", r.URL.Path)
+		receivedContentType = r.Header.Get("Content-Type")
+
+		b, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		receivedBody = string(b)
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"order_id": "ORD-101", "status": "created"})
+	}))
+	defer server.Close()
+
+	tempDir := t.TempDir()
+	store, err := storage.NewFileStore(tempDir)
+	require.NoError(t, err)
+
+	stub := &model.Stub{
+		ID: "POST_api_orders",
+		Request: model.RequestPattern{
+			Method: "POST",
+			Path:   "/api/orders",
+			Body: map[string]any{
+				"item":  "Book",
+				"price": 25,
+			},
+		},
+		Response: model.ResponsePattern{
+			StatusCode: 201,
+			Body: map[string]any{
+				"order_id": "ORD-101",
+				"status":   "created",
+			},
+		},
+	}
+	_, err = store.Save(stub)
+	require.NoError(t, err)
+
+	runner := diff.NewRunner(store, diff.RunnerOptions{
+		TargetBaseURL: server.URL,
+		Timeout:       2 * time.Second,
+	})
+
+	reports, err := runner.Run(context.Background())
+	require.NoError(t, err)
+	require.Len(t, reports, 1)
+	assert.False(t, reports[0].HasBreaking())
+
+	assert.Equal(t, "application/json", receivedContentType)
+	assert.Contains(t, receivedBody, "Book")
+	assert.Contains(t, receivedBody, "25")
+}
+
 

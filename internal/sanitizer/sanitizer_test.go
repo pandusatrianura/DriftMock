@@ -246,3 +246,42 @@ func TestSanitizeURLValues(t *testing.T) {
 	assert.Equal(t, "[REDACTED]", sanitized.Get("token"))
 	assert.Equal(t, "summary", sanitized.Get("view"))
 }
+
+func TestSanitizeRequest_WithBody(t *testing.T) {
+	p := sanitizer.NewPipeline()
+
+	req := &model.RequestPattern{
+		Method: "POST",
+		Path:   "/api/login",
+		Headers: map[string][]string{
+			"Authorization": {"Bearer secret_token"},
+		},
+		Body: map[string]any{
+			"username": "pandu",
+			"password": "supersecretpassword",
+		},
+	}
+
+	p.SanitizeRequest(req)
+	assert.Equal(t, []string{"[REDACTED]"}, req.Headers["Authorization"])
+
+	bodyMap, ok := req.Body.(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "pandu", bodyMap["username"])
+	assert.Equal(t, "[REDACTED]", bodyMap["password"])
+}
+
+func TestSanitizeRawRequestBody(t *testing.T) {
+	p := sanitizer.NewPipeline()
+
+	rawJSON := []byte(`{"user":"admin","password":"secretpassword","api_key":"12345"}`)
+	sanitized, err := p.SanitizeRawRequestBody(rawJSON)
+	require.NoError(t, err)
+
+	bodyMap, ok := sanitized.(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "admin", bodyMap["user"])
+	assert.Equal(t, "[REDACTED]", bodyMap["password"])
+	assert.Equal(t, "[REDACTED]", bodyMap["api_key"])
+}
+

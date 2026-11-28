@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -172,7 +173,22 @@ func (r *Runner) checkSingleStub(ctx context.Context, stub *model.Stub) (*model.
 		fullURL = fmt.Sprintf("%s?%s", fullURL, q.Encode())
 	}
 
-	req, err := http.NewRequestWithContext(ctx, stub.Request.Method, fullURL, nil)
+	var bodyReader io.Reader
+	if stub.Request.Body != nil {
+		switch b := stub.Request.Body.(type) {
+		case string:
+			bodyReader = strings.NewReader(b)
+		case []byte:
+			bodyReader = bytes.NewReader(b)
+		default:
+			data, err := json.Marshal(b)
+			if err == nil {
+				bodyReader = bytes.NewReader(data)
+			}
+		}
+	}
+
+	req, err := http.NewRequestWithContext(ctx, stub.Request.Method, fullURL, bodyReader)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build HTTP request for %s %s: %w", stub.Request.Method, fullURL, err)
 	}
@@ -184,6 +200,10 @@ func (r *Runner) checkSingleStub(ctx context.Context, stub *model.Stub) (*model.
 				req.Header.Add(k, v)
 			}
 		}
+	}
+
+	if bodyReader != nil && req.Header.Get("Content-Type") == "" {
+		req.Header.Set("Content-Type", "application/json")
 	}
 
 	resp, err := r.client.Do(req)

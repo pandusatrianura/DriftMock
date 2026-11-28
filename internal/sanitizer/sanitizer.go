@@ -47,6 +47,9 @@ func (p *Pipeline) SanitizeRequest(req *model.RequestPattern) {
 	}
 	req.Headers = SanitizeHeaders(req.Headers, p.sensitiveHeaders)
 	req.Query = SanitizeQueryParams(req.Query, p.sensitiveKeys)
+	if req.Body != nil {
+		req.Body = MaskValue(req.Body, p.sensitiveKeys)
+	}
 }
 
 // SanitizeResponse sanitizes headers and body in a ResponsePattern in place.
@@ -69,7 +72,7 @@ func (p *Pipeline) SanitizeStub(stub *model.Stub) {
 	p.SanitizeResponse(&stub.Response)
 }
 
-// SanitizeRawResponse parses raw JSON body bytes if present, masks sensitive keys,
+// SanitizeRawResponseBody parses raw JSON body bytes if present, masks sensitive keys,
 // and returns the parsed, sanitized body object suitable for model.ResponsePattern.Body.
 func (p *Pipeline) SanitizeRawResponseBody(data []byte) (any, error) {
 	if len(data) == 0 {
@@ -83,4 +86,10 @@ func (p *Pipeline) SanitizeRawResponseBody(data []byte) (any, error) {
 	}
 
 	return MaskValue(root, p.sensitiveKeys), nil
+}
+
+// SanitizeRawRequestBody parses raw JSON request body bytes if present, masks sensitive keys,
+// and returns the parsed, sanitized body object suitable for model.RequestPattern.Body.
+func (p *Pipeline) SanitizeRawRequestBody(data []byte) (any, error) {
+	return p.SanitizeRawResponseBody(data)
 }

@@ -19,6 +19,7 @@ type RequestPattern struct {
 	Query          map[string][]string `json:"query,omitempty"`
 	Headers        map[string][]string `json:"headers,omitempty"`
 	BodyHash       string              `json:"body_hash,omitempty"`
+	Body           any                 `json:"body,omitempty"`
 }
 
 // ResponsePattern captures the recorded HTTP response to replay or diff against.

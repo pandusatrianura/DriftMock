@@ -330,3 +330,41 @@ func TestRecorderProxy_DistinctBodiesDoNotOverwrite(t *testing.T) {
 	assert.NotEqual(t, stubs[0].Request.BodyHash, stubs[1].Request.BodyHash)
 }
 
+func TestRecorderProxy_RequestBodySanitization(t *testing.T) {
+	targetServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status": "ok"}`))
+	}))
+	defer targetServer.Close()
+
+	tempDir := t.TempDir()
+	store, _ := storage.NewFileStore(tempDir)
+	targetURL, _ := url.Parse(targetServer.URL)
+
+	var savedStub *model.Stub
+	recorder, err := proxy.NewRecorderProxy(targetURL, store, nil)
+	require.NoError(t, err)
+	recorder.OnStubSaved = func(s *model.Stub, path string) {
+		savedStub = s
+	}
+
+	proxyServer := httptest.NewServer(recorder)
+	defer proxyServer.Close()
+
+	payload := `{"username": "pandu", "password": "supersecretpassword", "amount": 100}`
+	resp, err := proxyServer.Client().Post(proxyServer.URL+"/api/v1/auth", "application/json", bytes.NewBufferString(payload))
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	require.NotNil(t, savedStub)
+	require.NotNil(t, savedStub.Request.Body)
+
+	bodyMap, ok := savedStub.Request.Body.(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "pandu", bodyMap["username"])
+	assert.Equal(t, "[REDACTED]", bodyMap["password"])
+	assert.Equal(t, float64(100), bodyMap["amount"])
+}
+
+
