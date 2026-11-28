@@ -123,19 +123,19 @@ func (rp *Replayer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 3. Handle CORS preflight and headers
+	// 4. Handle CORS preflight and headers
 	if HandleCORS(w, r) {
 		return
 	}
 
-	// 2. Read request body if present, bounded by DefaultMaxBodyBytes
+	// 5. Read request body if present, bounded by DefaultMaxBodyBytes
 	var bodyBytes []byte
 	if r.Body != nil {
 		bodyBytes, _ = io.ReadAll(io.LimitReader(r.Body, DefaultMaxBodyBytes))
 		r.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
 	}
 
-	// 3. Match against registered stubs
+	// 6. Match against registered stubs
 	rp.mu.RLock()
 	m := rp.matcher
 	opts := rp.options
@@ -143,7 +143,7 @@ func (rp *Replayer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	stub, tier := m.Match(r.Method, r.URL.Path, r.URL.Query(), bodyBytes)
 
-	// 4. Handle Cache Miss / 404
+	// 7. Handle Cache Miss / 404
 	if stub == nil {
 		if rp.OnMiss != nil {
 			rp.OnMiss(r)
@@ -156,14 +156,20 @@ func (rp *Replayer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rp.OnMatch(stub, tier, r)
 	}
 
-	// 5. Handle simulated latency
-	if opts.FixedLatency > 0 {
-		time.Sleep(opts.FixedLatency)
-	} else if opts.SimulateDelay && stub.Response.LatencyMs > 0 {
-		time.Sleep(time.Duration(stub.Response.LatencyMs) * time.Millisecond)
+	// 8. Handle simulated latency (cancellable via context)
+	delay := opts.FixedLatency
+	if delay <= 0 && opts.SimulateDelay && stub.Response.LatencyMs > 0 {
+		delay = time.Duration(stub.Response.LatencyMs) * time.Millisecond
+	}
+	if delay > 0 {
+		select {
+		case <-time.After(delay):
+		case <-r.Context().Done():
+			return
+		}
 	}
 
-	// 6. Write response headers
+	// 9. Write response headers
 	for key, values := range stub.Response.Headers {
 		// Do not copy Content-Length or hop-by-hop headers directly
 		if isHopByHopOrLength(key) {

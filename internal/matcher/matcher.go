@@ -31,6 +31,7 @@ type Matcher struct {
 	exactMap     map[string]*model.Stub
 	exactPathMap map[string]*model.Stub
 	patternMap   map[string]*model.Stub
+	uniqueStubs  map[string]*model.Stub
 }
 
 // NewMatcher creates an initialized Matcher instance.
@@ -39,6 +40,7 @@ func NewMatcher() *Matcher {
 		exactMap:     make(map[string]*model.Stub),
 		exactPathMap: make(map[string]*model.Stub),
 		patternMap:   make(map[string]*model.Stub),
+		uniqueStubs:  make(map[string]*model.Stub),
 	}
 }
 
@@ -60,6 +62,13 @@ func (m *Matcher) Register(stub *model.Stub) {
 	if stub.Request.NormalizedPath == "" {
 		stub.Request.NormalizedPath = CollapsePath(reqPath)
 	}
+
+	// Track unique stubs
+	stubKey := stub.ID
+	if stubKey == "" {
+		stubKey = BuildExactKeyWithBody(method, reqPath, queryValues, bodyHash)
+	}
+	m.uniqueStubs[stubKey] = stub
 
 	// 1a. Exact Key with Body Hash (if bodyHash is present)
 	if bodyHash != "" {
@@ -105,11 +114,11 @@ func (m *Matcher) RegisterAll(stubs []*model.Stub) {
 	}
 }
 
-// Count returns the total number of exact route stubs registered.
+// Count returns the total number of unique stubs registered.
 func (m *Matcher) Count() int {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return len(m.exactMap)
+	return len(m.uniqueStubs)
 }
 
 // RegisteredRoutes returns a sorted list of unique route descriptions.

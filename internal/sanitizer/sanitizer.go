@@ -14,9 +14,17 @@ type Pipeline struct {
 
 // NewPipeline creates a new Sanitizer Pipeline with default rules.
 func NewPipeline() *Pipeline {
+	headers := make(map[string]bool, len(DefaultSensitiveHeaders))
+	for k, v := range DefaultSensitiveHeaders {
+		headers[k] = v
+	}
+	keys := make(map[string]bool, len(DefaultSensitiveKeys))
+	for k, v := range DefaultSensitiveKeys {
+		keys[k] = v
+	}
 	return &Pipeline{
-		sensitiveHeaders: DefaultSensitiveHeaders,
-		sensitiveKeys:    DefaultSensitiveKeys,
+		sensitiveHeaders: headers,
+		sensitiveKeys:    keys,
 	}
 }
 
