@@ -13,7 +13,7 @@ import (
 
 var (
 	// Version holds the semantic version of DriftMock (can be injected via -ldflags).
-	Version = "v1.0.0"
+	Version = "v1.1.0"
 
 	// Commit holds the git commit hash (can be injected via -ldflags).
 	Commit = "none"
