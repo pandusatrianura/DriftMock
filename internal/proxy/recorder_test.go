@@ -291,3 +291,42 @@ func TestRecorderProxy_MaxBodyLimit(t *testing.T) {
 	require.NotNil(t, savedStub)
 	assert.NotEmpty(t, savedStub.Request.BodyHash)
 }
+
+func TestRecorderProxy_DistinctBodiesDoNotOverwrite(t *testing.T) {
+	targetServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"status": "created"}`))
+	}))
+	defer targetServer.Close()
+
+	tempDir := t.TempDir()
+	store, _ := storage.NewFileStore(tempDir)
+	targetURL, _ := url.Parse(targetServer.URL)
+
+	recorder, err := proxy.NewRecorderProxy(targetURL, store, nil)
+	require.NoError(t, err)
+
+	proxyServer := httptest.NewServer(recorder)
+	defer proxyServer.Close()
+
+	// Request 1: payload A
+	payload1 := `{"order_id": 1, "item": "book"}`
+	resp1, err := proxyServer.Client().Post(proxyServer.URL+"/api/v1/orders", "application/json", bytes.NewBufferString(payload1))
+	require.NoError(t, err)
+	defer resp1.Body.Close()
+	assert.Equal(t, http.StatusCreated, resp1.StatusCode)
+
+	// Request 2: payload B
+	payload2 := `{"order_id": 2, "item": "laptop"}`
+	resp2, err := proxyServer.Client().Post(proxyServer.URL+"/api/v1/orders", "application/json", bytes.NewBufferString(payload2))
+	require.NoError(t, err)
+	defer resp2.Body.Close()
+	assert.Equal(t, http.StatusCreated, resp2.StatusCode)
+
+	stubs, err := store.List()
+	require.NoError(t, err)
+	assert.Len(t, stubs, 2, "both stubs must be stored separately without overwriting")
+	assert.NotEqual(t, stubs[0].ID, stubs[1].ID)
+	assert.NotEqual(t, stubs[0].Request.BodyHash, stubs[1].Request.BodyHash)
+}
+

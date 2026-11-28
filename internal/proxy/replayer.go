@@ -96,7 +96,13 @@ func (rp *Replayer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// 2. Hot-reload management endpoint to reload stubs without process restart
 	if r.URL.Path == "/__driftmock/reload" {
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			http.Error(w, "Method Not Allowed. Use POST to trigger reload.", http.StatusMethodNotAllowed)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-DriftMock-Action", "reload")
 		if err := rp.Reload(); err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			_ = json.NewEncoder(w).Encode(map[string]any{

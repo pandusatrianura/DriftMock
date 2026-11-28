@@ -180,3 +180,46 @@ func TestRunner_InsecureTLS(t *testing.T) {
 	assert.True(t, reportsSecure[0].HasBreaking())
 	assert.Equal(t, "network", reportsSecure[0].Items[0].Field)
 }
+
+func TestRunner_Concurrency_ContextCancellation(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(50 * time.Millisecond)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status": "ok"}`))
+	}))
+	defer server.Close()
+
+	tempDir := t.TempDir()
+	store, err := storage.NewFileStore(tempDir)
+	require.NoError(t, err)
+
+	for i := 1; i <= 20; i++ {
+		stub := &model.Stub{
+			ID: fmt.Sprintf("GET_cancel_%d", i),
+			Request: model.RequestPattern{
+				Method: "GET",
+				Path:   fmt.Sprintf("/item/%d", i),
+			},
+			Response: model.ResponsePattern{
+				StatusCode: 200,
+				Body:       map[string]any{"status": "ok"},
+			},
+		}
+		_, err = store.Save(stub)
+		require.NoError(t, err)
+	}
+
+	runner := diff.NewRunner(store, diff.RunnerOptions{
+		TargetBaseURL: server.URL,
+		Timeout:       2 * time.Second,
+		Concurrency:   4,
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(15*time.Millisecond, cancel)
+
+	_, err = runner.Run(ctx)
+	assert.Error(t, err)
+	assert.ErrorIs(t, err, context.Canceled)
+}
+

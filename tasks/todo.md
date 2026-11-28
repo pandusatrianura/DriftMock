@@ -1,80 +1,118 @@
-# DriftMock Perfection Task Checklist (v1.1.0)
+# Tasks: DriftMock Enterprise Perfection (v1.1.0)
 
-## Phase 1: Engine Pencocokan (Body Matching & CORS)
-- [ ] Task 1.1: Implement Body Hashing & Exact Key Generation
-  - Acceptance: `BuildExactKey` includes deterministic body hash when body is present (`METHOD:PATH?QUERY#HASH`).
-  - Verify: `go test -v ./internal/matcher -run TestBuildExactKey`
-  - Files: `internal/matcher/keys.go`, `internal/matcher/keys_test.go`
+## Phase 1: Engine & Protocol Foundations
 
-- [ ] Task 1.2: Upgrade Matcher with 4-Tier Matching Hierarchy
-  - Acceptance: Matcher matches Tier 1a (with body hash), falls back to Tier 1b (without body hash) if body is empty or legacy stub.
-  - Verify: `go test -v ./internal/matcher -run TestMatcher_BodyMatching`
-  - Files: `internal/matcher/matcher.go`, `internal/matcher/matcher_test.go`
+- [x] **Task 1: W3C CORS Header Compliance in Proxy**
+  - **Description:** Update `internal/proxy/cors.go` so `Access-Control-Allow-Credentials: true` is only set when `Origin` is present and non-wildcard, adhering to W3C Fetch specification.
+  - **Acceptance:**
+    - [x] When request has `Origin: https://app.example.com`, response sets `Access-Control-Allow-Origin: https://app.example.com` and `Access-Control-Allow-Credentials: true`.
+    - [x] When request has no `Origin` header, response sets `Access-Control-Allow-Origin: *` and does NOT set `Access-Control-Allow-Credentials`.
+  - **Verification:** `go test -v ./internal/proxy -run TestHandleCORS`
+  - **Files:** `internal/proxy/cors.go`, `internal/proxy/cors_test.go`
+  - **Scope:** S (2 files)
 
-- [ ] Task 1.3: Update Proxy Recorder to Store Request Body Hash
-  - Acceptance: Recorder computes body hash on incoming POST/PUT/PATCH and persists it in stub request metadata.
-  - Verify: `go test -v ./internal/proxy -run TestRecorder`
-  - Files: `internal/proxy/recorder.go`, `internal/proxy/recorder_test.go`
+- [x] **Task 2: Body-Aware Request Matching in Matcher**
+  - **Description:** Add body hashing and exact key calculation to `internal/matcher/` so `POST`/`PUT`/`PATCH` requests with distinct payloads match distinct stubs.
+  - **Acceptance:**
+    - [x] `BuildExactKeyWithBody(method, path, query, body)` computes deterministic key with body hash.
+    - [x] `Match()` checks Tier 1a (with body hash), falling back to Tier 1b (without body hash).
+    - [x] Existing stubs without body hash continue to match via Tier 1b.
+  - **Verification:** `go test -v ./internal/matcher/... -run TestMatcher_BodyAware`
+  - **Files:** `internal/matcher/matcher.go`, `internal/matcher/matcher_test.go`
+  - **Scope:** S (2 files)
 
-- [ ] Task 1.4: Fix CORS Header W3C Credentials Compliance
-  - Acceptance: `Access-Control-Allow-Credentials: true` is only set when Origin header is present and non-wildcard.
-  - Verify: `go test -v ./internal/proxy -run TestHandleCORS`
-  - Files: `internal/proxy/cors.go`, `internal/proxy/cors_test.go`
+- [x] **Task 3: Wire Body Hash in Recorder Proxy & Stub Model**
+  - **Description:** Update `internal/proxy/recorder.go` and `internal/model/stub.go` so request bodies are hashed and passed to the Matcher and stored in Stub metadata if present.
+  - **Acceptance:**
+    - [x] Recorded stubs store `Request.Body` or body hash.
+    - [x] Proxy checks for duplicate recordings using body hash.
+  - **Verification:** `go test -v ./internal/proxy/... -run TestRecorderProxy`
+  - **Files:** `internal/model/stub.go`, `internal/proxy/recorder.go`, `internal/proxy/recorder_test.go`
+  - **Scope:** S (3 files)
 
-## Phase 2: Performa & Jaringan (Worker Pool & Insecure TLS)
-- [ ] Task 2.1: Implement Concurrent Worker Pool in Diff Runner
-  - Acceptance: `diff.Runner` runs stub checks concurrently bounded by `Concurrency` option; reports are sorted deterministically.
-  - Verify: `go test -v -race ./internal/diff -run TestRunner_Concurrency`
-  - Files: `internal/diff/runner.go`, `internal/diff/runner_test.go`
+---
 
-- [ ] Task 2.2: Add `--insecure` (`-k`) TLS Support to Recorder and Runner
-  - Acceptance: Insecure TLS client transport successfully bypasses self-signed certificate validation when enabled.
-  - Verify: `go test -v ./internal/diff ./internal/proxy -run TestInsecureTLS`
-  - Files: `internal/diff/runner.go`, `internal/proxy/recorder.go`
+## Checkpoint 1: Foundations
+- [x] Run `go test -v ./internal/matcher/... ./internal/proxy/...`
+- [x] Confirm all tests pass without errors.
 
-- [ ] Task 2.3: Wire CLI Flags & Environment Variables
-  - Acceptance: `--concurrency` / `-c` and `--insecure` / `-k` flags and `DRIFTMOCK_CONCURRENCY` / `DRIFTMOCK_INSECURE` env vars work across `check` and `record`.
-  - Verify: `go test -v ./internal/cli -run TestEnv`
-  - Files: `internal/cli/check.go`, `internal/cli/record.go`, `internal/cli/env.go`, `internal/cli/env_test.go`
+---
 
-## Phase 3: Developer Experience (Hot-Reload & Markdown Export)
-- [ ] Task 3.1: Add `POST /__driftmock/reload` Management Endpoint
-  - Acceptance: Replayer handles `POST /__driftmock/reload`, re-reads stubs from storage, updates matcher, and returns JSON count.
-  - Verify: `go test -v ./internal/proxy -run TestReplayer_ReloadEndpoint`
-  - Files: `internal/proxy/replayer.go`, `internal/proxy/replayer_test.go`
+## Phase 2: Enterprise Network & Performance
 
-- [ ] Task 3.2: Implement GFM Markdown Summary Report Exporter
-  - Acceptance: Generates GitHub-flavored markdown report table with summary metrics and collapsible diffs.
-  - Verify: `go test -v ./internal/diff -run TestMarkdownReport`
-  - Files: `internal/diff/report_markdown.go`, `internal/diff/report_markdown_test.go`
+- [x] **Task 4: Self-Signed TLS Support (`--insecure` / `-k`)**
+  - **Description:** Add `--insecure` (`-k`) CLI flag and `DRIFTMOCK_INSECURE` env var support to `record` and `check`, configuring `http.Transport` with `InsecureSkipVerify: true`.
+  - **Acceptance:**
+    - [x] `driftmock check --insecure` connects to self-signed HTTPS test server without certificate errors.
+    - [x] `driftmock record --insecure` forwards to self-signed HTTPS upstream without errors.
+    - [x] Default remains secure (`InsecureSkipVerify: false`).
+  - **Verification:** `go test -v ./internal/cli/... -run TestInsecureTLS`
+  - **Files:** `internal/cli/record.go`, `internal/cli/check.go`, `internal/cli/env.go`, `internal/proxy/recorder.go`, `internal/diff/runner.go`
+  - **Scope:** M (5 files)
 
-- [ ] Task 3.3: Wire `--report-file` Flag to `driftmock check`
-  - Acceptance: Running `driftmock check --report-file report.md` writes the GFM report to the specified file.
-  - Verify: `go test -v ./internal/cli -run TestCheckReportFile`
-  - Files: `internal/cli/check.go`, `internal/cli/env.go`, `internal/cli/env_test.go`
+- [x] **Task 5: Concurrent Worker Pool in Check Runner**
+  - **Description:** Implement a bounded worker pool in `internal/diff/runner.go` with configurable concurrency (`--concurrency` / `-c`, default 5, env `DRIFTMOCK_CONCURRENCY`).
+  - **Acceptance:**
+    - [x] Runner spawns bounded worker goroutines over a channel of stubs.
+    - [x] Results are gathered thread-safely and sorted by Stub ID.
+    - [x] Context cancellation stops worker pool cleanly.
+  - **Verification:** `go test -v -race ./internal/diff/... -run TestRunner_Concurrency`
+  - **Files:** `internal/diff/runner.go`, `internal/diff/runner_test.go`, `internal/cli/check.go`, `internal/cli/env.go`
+  - **Scope:** M (4 files)
 
-## Phase 4: DevOps & Cloud Distribution
-- [ ] Task 4.1: Create Kubernetes Deployment Manifests
-  - Acceptance: Manifests in `deploy/k8s/` (`deployment.yaml`, `service.yaml`, `configmap.yaml`, `pvc.yaml`) pass schema validation.
-  - Verify: File verification & linting.
-  - Files: `deploy/k8s/deployment.yaml`, `deploy/k8s/service.yaml`, `deploy/k8s/configmap.yaml`, `deploy/k8s/pvc.yaml`
+---
 
-- [ ] Task 4.2: Create Multi-Platform GitHub Release Workflow
-  - Acceptance: `.github/workflows/release.yml` triggers on tag push and builds Linux, macOS, and Windows multi-architecture binaries.
-  - Verify: Workflow syntax verification.
-  - Files: `.github/workflows/release.yml`
+## Checkpoint 2: Network & Performance
+- [x] Run `go test -v -race ./internal/diff/... ./internal/cli/...`
+- [x] Confirm clean execution with zero race conditions.
 
-- [ ] Task 4.3: Update README.md & Documentation
-  - Acceptance: `README.md` documents new flags, hot-reload API, and K8s manifests.
-  - Verify: Documentation links and examples verified.
-  - Files: `README.md`
+---
 
-## Phase 5: Verification & Delivery
-- [ ] Task 5.1: Run Full Test Suite with Race Detector
-  - Acceptance: `go test -v -race ./...` and `go vet ./...` pass with 100% success.
-  - Verify: `go test -v -race ./... && go vet ./...`
-  - Files: All
+## Phase 3: Developer Experience & CI/CD Integration
 
-- [ ] Task 5.2: Git Commit & Push to Remote
-  - Acceptance: Changes committed with conventional commit and pushed to `main`.
-  - Verify: `git status` clean and remote up to date.
+- [x] **Task 6: Live Stub Hot-Reload Endpoint (`POST /__driftmock/reload`)**
+  - **Description:** Add management endpoint in `internal/proxy/replayer.go` that triggers `rp.Reload()` and returns `200 OK` with JSON status and updated stub count.
+  - **Acceptance:**
+    - [x] `POST /__driftmock/reload` reloads all stubs from disk.
+    - [x] Returns `{"status":"reloaded","stubs_count":N}` with header `X-DriftMock-Action: reload`.
+    - [x] Newly added stub files immediately match without restarting the server.
+  - **Verification:** `go test -v ./internal/proxy -run TestReplayer_HotReload`
+  - **Files:** `internal/proxy/replayer.go`, `internal/proxy/replayer_test.go`
+  - **Scope:** S (2 files)
+
+- [x] **Task 7: CI Summary Markdown Report Export (`--report-file`)**
+  - **Description:** Add `--report-file` flag and `DRIFTMOCK_REPORT_FILE` env var to `driftmock check`, generating a GitHub Flavored Markdown (GFM) summary report.
+  - **Acceptance:**
+    - [x] Generates markdown table with Status, Method, Path, Stub ID, and Error/Diff summary.
+    - [x] Includes status header and metric badges (`PASSED` or `FAILED`).
+    - [x] File is written atomically to specified path.
+  - **Verification:** `go test -v ./internal/diff -run TestRenderMarkdownReport`
+  - **Files:** `internal/diff/report_markdown.go`, `internal/diff/report_markdown_test.go`, `internal/cli/check.go`, `internal/cli/env.go`
+  - **Scope:** M (4 files)
+
+---
+
+## Checkpoint 3: DX & Reporter
+- [x] Run `go test -v ./internal/proxy/... ./internal/diff/... ./internal/cli/...`
+- [x] Confirm hot-reload and report generation work end-to-end.
+
+---
+
+## Phase 4: DevOps & Cloud Orchestration
+
+- [x] **Task 8: Kubernetes Production Manifests & GitHub Actions Release Workflow**
+  - **Description:** Create Kubernetes manifests in `deploy/k8s/` and a GitHub Actions workflow in `.github/workflows/release.yml` for multi-architecture releases.
+  - **Acceptance:**
+    - [x] `deploy/k8s/deployment.yaml`, `service.yaml`, `configmap.yaml`, `pvc.yaml` created with non-root security context and `/healthz` probe.
+    - [x] `.github/workflows/release.yml` triggers on tag push `v*` and builds Linux/macOS/Windows binaries for `amd64` and `arm64`.
+    - [x] Update `README.md` with new flags (`--concurrency`, `--insecure`, `--report-file`, `POST /__driftmock/reload`).
+  - **Verification:** `go test -v -cover ./...` and `go vet ./...`
+  - **Files:** `deploy/k8s/*.yaml`, `.github/workflows/release.yml`, `README.md`
+  - **Scope:** M (6 files)
+
+---
+
+## Final Checkpoint
+- [x] `go test -v -race -cover ./...` (100% pass across all packages).
+- [x] `go vet ./...` (clean output).
+- [x] Commit and push to GitHub.

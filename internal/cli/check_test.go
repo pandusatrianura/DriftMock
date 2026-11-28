@@ -300,3 +300,60 @@ func TestRunCheck_ReportFile(t *testing.T) {
 	assert.Contains(t, string(content), "# 🔍 DriftMock Contract Drift Report")
 	assert.Contains(t, string(content), "🟢 **PASSED**")
 }
+
+func TestInsecureTLS(t *testing.T) {
+	tlsServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status": "secure_ok",
+		})
+	}))
+	defer tlsServer.Close()
+
+	tempDir := t.TempDir()
+	store, err := storage.NewFileStore(tempDir)
+	require.NoError(t, err)
+
+	stub := &model.Stub{
+		ID: "GET_tls_test",
+		Request: model.RequestPattern{
+			Method: "GET",
+			Path:   "/tls-test",
+		},
+		Response: model.ResponsePattern{
+			StatusCode: 200,
+			Body: map[string]any{
+				"status": "secure_ok",
+			},
+		},
+	}
+	_, err = store.Save(stub)
+	require.NoError(t, err)
+
+	// Case 1: InsecureSkipVerify: true -> succeeds against self-signed cert
+	optsInsecure := cli.CheckOptions{
+		Target:             tlsServer.URL,
+		StubsDir:           tempDir,
+		Strict:             true,
+		InsecureSkipVerify: true,
+	}
+	buf := bytes.NewBuffer(nil)
+	hasBreaking, err := cli.RunCheck(context.Background(), optsInsecure, buf)
+	require.NoError(t, err)
+	assert.False(t, hasBreaking, "insecure skip verify must succeed on self-signed cert")
+
+	// Case 2: InsecureSkipVerify: false -> fails TLS cert verification as breaking drift
+	optsSecure := cli.CheckOptions{
+		Target:             tlsServer.URL,
+		StubsDir:           tempDir,
+		Strict:             true,
+		InsecureSkipVerify: false,
+	}
+	bufSecure := bytes.NewBuffer(nil)
+	hasBreakingSecure, err := cli.RunCheck(context.Background(), optsSecure, bufSecure)
+	require.NoError(t, err)
+	assert.True(t, hasBreakingSecure, "secure mode must detect self-signed TLS error as breaking")
+	assert.Contains(t, bufSecure.String(), "target request failed")
+}
+

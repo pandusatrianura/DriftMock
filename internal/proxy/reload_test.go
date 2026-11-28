@@ -49,12 +49,19 @@ func TestReplayer_ReloadEndpoint(t *testing.T) {
 	replayer.ServeHTTP(reloadRec, reloadReq)
 
 	assert.Equal(t, http.StatusOK, reloadRec.Code)
+	assert.Equal(t, "reload", reloadRec.Header().Get("X-DriftMock-Action"))
 	var reloadResp map[string]any
 	err = json.Unmarshal(reloadRec.Body.Bytes(), &reloadResp)
 	require.NoError(t, err)
 	assert.Equal(t, "reloaded", reloadResp["status"])
 	assert.Equal(t, float64(1), reloadResp["stubs_count"])
 	assert.Equal(t, 1, replayer.Matcher().Count())
+
+	// Verify GET /__driftmock/reload is rejected with 405 Method Not Allowed
+	getReq := httptest.NewRequest(http.MethodGet, "/__driftmock/reload", nil)
+	getRec := httptest.NewRecorder()
+	replayer.ServeHTTP(getRec, getReq)
+	assert.Equal(t, http.StatusMethodNotAllowed, getRec.Code)
 
 	// 4. Request to /api/items -> now matches and returns 200 OK!
 	req2 := httptest.NewRequest(http.MethodGet, "/api/items", nil)
